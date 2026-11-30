@@ -14,7 +14,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from extract_v2 import build_dishes, read_jsonl   # noqa: E402
+from extract_v3 import build_dishes, read_jsonl   # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 FEED = ROOT / "feed"
@@ -66,9 +66,12 @@ def md_for(d: dict) -> str:
     steps = "\n".join(f"{i}. {s}" for i, s in enumerate(d["steps"], 1))
     src = f"\n> 来源：{d['author']}　{d['url']}\n" if d.get("url") else ""
     note = "\n> 来自合集笔记，步骤为通用做法。\n" if d.get("kind") == "collection" else ""
+    # 首图：GitHub Pages 上按相对路径引用
+    img = f"\n![{d['name']}](../{d['image']})\n" if d.get("image") else ""
     return "\n".join([
         f"# {d['name']}的做法", "",
         f"{d['name']}，约 {d['minutes']} 分钟。{src}{note}",
+        img,
         f"预估烹饪难度：{stars}", "",
         "## 必备原料和工具", "", ing, "",
         "## 计算", "", "以下为一份的用量。", "", ing, "",
@@ -87,6 +90,7 @@ def main() -> None:
         old.unlink()
 
     links, seen = [], set()
+    used_imgs = set()
     for d in dishes:
         sl = SAFE.sub("", d["name"]) or "dish"
         base, n = sl, 1
@@ -96,6 +100,8 @@ def main() -> None:
         seen.add(sl)
         (ddir / f"{sl}.md").write_text(md_for(d), encoding="utf-8")
         links.append(f"- [{d['name']}](dishes/{sl}.md)")
+        if d.get("image"):
+            used_imgs.add(d["image"].split("/", 1)[-1])
 
     (ROOT / "README.md").write_text(
         "# 美食雷达 · 菜谱与店铺数据\n\n"
@@ -111,7 +117,16 @@ def main() -> None:
 
     from collections import Counter
     kinds = Counter(d["source"] for d in dishes)
-    print(f"[+] 菜谱 {len(dishes)} 道 {dict(kinds)} / 店铺 {len(shops)} 家")
+    # 删掉没被任何 md 引用的图，避免仓库膨胀
+    idir = ROOT / "images"
+    pruned = 0
+    if idir.exists():
+        for f in idir.iterdir():
+            if f.is_file() and f.name not in used_imgs:
+                f.unlink()
+                pruned += 1
+    print(f"[+] 菜谱 {len(dishes)} 道 {dict(kinds)} / 店铺 {len(shops)} 家 "
+          f"/ 图 {len(used_imgs)} 张（清理 {pruned}）")
 
 
 if __name__ == "__main__":
