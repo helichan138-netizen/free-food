@@ -1,1 +1,17 @@
+on:
+  schedule:
+    - cron: "17 18 * * *"        # 每天北京时间 02:17
+  workflow_dispatch:
 
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    steps:
+      - checkout
+      - setup-python 3.12
+      - pip install playwright==1.48.0 + chromium
+      - 从 secret XHS_STATE_B64 还原登录态
+      - python pipeline/crawl_dp_ci.py
+      - python pipeline/crawl_xhs_ci.py
+      - python pipeline/build_repo_ci.py
+      - git commit && git push
