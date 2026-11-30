@@ -1,0 +1,89 @@
+name: Daily food crawl
+
+# 每天北京时间 02:17 抓取，抓到就 commit，Pages 自动重新部署
+on:
+  schedule:
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-crawl
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install playwright==1.48.0
+          python -m playwright install --with-deps chromium
+
+      - name: Restore XHS login state
+        env:
+          XHS_STATE_B64: ${{ secrets.XHS_STATE_B64 }}
+        run: |
+          mkdir -p profile
+          if [ -n "$XHS_STATE_B64" ]; then
+            printf '%s' "$XHS_STATE_B64" | base64 -d > profile/xhs_state.json
+            echo "login state: $(wc -c < profile/xhs_state.json) bytes"
+            grep -q web_session profile/xhs_state.json \
+              && echo "web_session found" \
+              || echo "::warning::state 里没有 web_session，小红书会被跳过"
+          else
+            echo "::warning::缺少 secret XHS_STATE_B64，跳过小红书"
+          fi
+
+      - name: Crawl Dianping
+        continue-on-error: true
+        run: python pipeline/crawl_dp_ci.py
+
+      - name: Crawl Xiaohongshu
+        continue-on-error: true
+        run: python pipeline/crawl_xhs_ci.py
+
+      - name: Build data
+        run: python pipeline/build_repo_ci.py
+
+      - name: Commit and push
+        run: |
+          git config user.name  "food-radar-bot"
+          git config user.email "food-radar-bot@users.noreply.github.com"
+          git add README.md feed.json dishes
+          if git diff --cached --quiet; then
+            echo "今天没有新数据"
+          else
+            git commit -m "chore: 每日更新 $(date -u '+%Y-%m-%d %H:%M')"
+            git push
+            echo "已推送"
+          fi
+
+      - name: Summary
+        run: |
+          echo "### 今日抓取" >> $GITHUB_STEP_SUMMARY
+          python - <<'PY' >> $GITHUB_STEP_SUMMARY
+          import json, pathlib
+          p = pathlib.Path("feed.json")
+          if p.exists():
+              d = json.loads(p.read_text(encoding="utf-8"))
+              print(f"- 菜谱 {len(d.get('dishes', []))} 道")
+              print(f"- 店铺 {len(d.get('shops', []))} 家")
+              print(f"- 生成于 {d.get('generated_at', '-')}")
+          else:
+              print("- feed.json 没生成")
+          PY
