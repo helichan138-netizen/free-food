@@ -26,6 +26,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          # cache: pip 需要 requirements.txt 存在，仓库里已补上
           cache: pip
 
       - name: Install deps
