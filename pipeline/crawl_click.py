@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import re
+import sys
 import time
 from pathlib import Path
 
@@ -110,11 +112,30 @@ def main() -> None:
     t0 = time.time()
 
     with sync_playwright() as p:
-        ctx = p.chromium.launch_persistent_context(
-            user_data_dir=str(PROFILE), channel="chrome", headless=True,
-            args=["--disable-blink-features=AutomationControlled"],
-            viewport={"width": 1440, "height": 900}, locale="zh-CN",
-            timezone_id="Asia/Shanghai", user_agent=UA)
+        # 本地用持久化 profile + 系统 Chrome；CI 用 storage_state + 自带 chromium
+        state_file = ROOT / "profile" / "xhs_state.json"
+        local = bool(os.environ.get("LOCAL_CHROME")) or (
+            PROFILE.exists() and any(PROFILE.iterdir())
+            and sys.platform.startswith("win"))
+        kw = {"headless": True,
+              "args": ["--disable-blink-features=AutomationControlled",
+                       "--no-sandbox"]}
+        if local:
+            kw["channel"] = "chrome"
+
+        if local and PROFILE.exists():
+            ctx = p.chromium.launch_persistent_context(
+                user_data_dir=str(PROFILE), viewport={"width": 1440, "height": 900},
+                locale="zh-CN", timezone_id="Asia/Shanghai", user_agent=UA, **kw)
+        elif state_file.exists():
+            browser = p.chromium.launch(**kw)
+            ctx = browser.new_context(
+                storage_state=str(state_file), user_agent=UA,
+                viewport={"width": 1440, "height": 900},
+                locale="zh-CN", timezone_id="Asia/Shanghai")
+        else:
+            print("[skip] 既没有 profile/xhs 也没有 profile/xhs_state.json")
+            return
         ctx.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
         pg = ctx.pages[0] if ctx.pages else ctx.new_page()
         pg.route("**/*", lambda r: r.abort()
