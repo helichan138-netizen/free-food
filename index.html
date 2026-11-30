@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>美食雷达 · 店铺</title>
+<style>
+  :root{
+    --bg:#0d0b0a; --card:#ffffff0d; --line:#ffffff1a; --fg:#fff;
+    --dim:#ffffff80; --dim2:#ffffff45; --acc:#ff7a45;
+    --safe-t:env(safe-area-inset-top,0px);
+    --safe-b:env(safe-area-inset-bottom,0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;overflow-x:hidden;margin:0}
+  body{
+    background:var(--bg); color:var(--fg);
+    font:15px/1.6 -apple-system,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+    padding-bottom:calc(20px + var(--safe-b));
+    -webkit-text-size-adjust:100%;
+  }
+  .wrap{max-width:520px;margin:0 auto;padding:0 14px}
+
+  header{padding:calc(14px + var(--safe-t)) 0 8px;position:sticky;top:0;
+         background:linear-gradient(180deg,var(--bg) 78%,#0d0b0a00);z-index:10}
+  .top{display:flex;align-items:flex-start;gap:10px}
+  .title{font-size:20px;font-weight:700;letter-spacing:-.01em;line-height:1.2}
+  .sub{font-size:11.5px;color:var(--dim2);margin-top:3px}
+  .btns{margin-left:auto;display:flex;gap:8px}
+  .icon{width:34px;height:34px;border-radius:50%;background:var(--card);
+        border:1px solid var(--line);display:grid;place-items:center;
+        color:var(--acc);font-size:15px;flex:none}
+  .icon:active{opacity:.6}
+
+  .search{margin:10px 0 8px;display:flex;align-items:center;gap:8px;
+          background:var(--card);border:1px solid var(--line);
+          border-radius:11px;padding:10px 12px}
+  .search input{flex:1;min-width:0;border:0;background:transparent;color:#fff;
+                font-size:14.5px;outline:none;font-family:inherit}
+  .search input::placeholder{color:#ffffff4a}
+
+  .chips{display:flex;gap:7px;overflow-x:auto;padding:0 0 8px;
+         scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{white-space:nowrap;font-size:13px;color:var(--dim);
+        background:var(--card);border:1px solid var(--line);
+        padding:7px 13px;border-radius:999px;flex:none;
+        transition:background .12s,color .12s}
+  .chip.on{background:var(--acc);color:#120e0b;font-weight:600;border-color:transparent}
+
+  .list{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:13px;
+        padding:14px;display:block;color:inherit;text-decoration:none}
+  .card:active{border-color:#ffffff38}
+  .r1{display:flex;align-items:baseline;gap:8px;min-width:0}
+  .name{font-size:16px;font-weight:600;line-height:1.35;
+        overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+  .rate{font-size:13.5px;color:var(--acc);font-variant-numeric:tabular-nums;
+        font-weight:600;flex:none}
+  .r2{display:flex;gap:8px;margin-top:7px;flex-wrap:wrap;font-size:12px;color:var(--dim2)}
+  .tag{background:#ffffff12;padding:2px 8px;border-radius:6px}
+  .dish{margin-top:8px;font-size:12.5px;color:var(--dim);
+        overflow:hidden;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical}
+  .bar{margin-top:10px;height:3px;border-radius:3px;background:#ffffff14;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--acc);opacity:.8}
+
+  .empty{color:var(--dim2);font-size:13.5px;text-align:center;padding:50px 0}
+  .foot{margin-top:18px;text-align:center;font-size:11px;color:#ffffff2e;
+        line-height:1.7;padding-bottom:10px}
+
+  .skel{height:82px;border-radius:13px;background:linear-gradient(90deg,#ffffff08,#ffffff14,#ffffff08);
+        background-size:200% 100%;animation:sh 1.3s infinite}
+  @keyframes sh{0%{background-position:200% 0}100%{background-position:-200% 0}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <div style="min-width:0">
+        <div class="title">美食雷达</div>
+        <div class="sub" id="sub">大众点评 · 加载中…</div>
+      </div>
+      <div class="btns">
+        <div class="icon" id="refresh">↻</div>
+      </div>
+    </div>
+    <div class="search">
+      <span style="color:#ffffff45;font-size:14px">⌕</span>
+      <input id="q" placeholder="搜店名、品类、菜名" autocomplete="off">
+    </div>
+    <div class="chips" id="cities"></div>
+    <div class="chips" id="cats"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="list" id="list"></div>
+  <div class="foot" id="foot"></div>
+</main>
+
+<script>
+const FEEDS = [
+  "feed.json",
+  "fed.json",
+  "../feed.json",
+  "https://cdn.jsdelivr.net/gh/YOUR_GH/free-food@main/web/fed.json"
+];
+
+let all = [], city = "", cat = "", q = "";
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function load(){
+  document.getElementById("list").innerHTML =
+    '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
+  for (const u of FEEDS){
+    try{
+      const r = await fetch(u + "?t=" + Date.now(), {cache:"no-store"});
+      if (!r.ok) continue;
+      const d = await r.json();
+      if (!d || !Array.isArray(d.shops) || !d.shops.length) continue;
+      all = d.shops;
+      const t = d.generated_at || "-";
+      document.getElementById("sub").textContent =
+        `大众点评 · ${all.length} 家 · ${t}`;
+      buildFilters();
+      render();
+      return;
+    }catch(e){ /* next */ }
+  }
+  document.getElementById("sub").textContent = "拉不到数据，点右上角重试";
+  document.getElementById("list").innerHTML = '<div class="empty">数据加载失败</div>';
+}
+
+function buildFilters(){
+  const cities = [...new Set(all.map(s => s.city).filter(Boolean))].sort();
+  const cats   = [...new Set(all.map(s => s.category).filter(Boolean))]
+                   .sort((a,b) => count(b) - count(a)).slice(0, 16);
+  function count(c){ return all.filter(s => s.category === c).length }
+
+  document.getElementById("cities").innerHTML =
+    `<div class="chip on" data-c="">全部城市</div>` +
+    cities.map(c => `<div class="chip" data-c="${esc(c)}">${esc(c)}</div>`).join("");
+  document.getElementById("cats").innerHTML =
+    `<div class="chip on" data-g="">全部品类</div>` +
+    cats.map(g => `<div class="chip" data-g="${esc(g)}">${esc(g)}</div>`).join("");
+}
+
+function render(){
+  const rows = all.filter(s =>
+      (!city || s.city === city) &&
+      (!cat  || s.category === cat) &&
+      (!q    || (s.name||"").includes(q) ||
+                (s.category||"").includes(q) ||
+                (s.dish||"").includes(q) ||
+                (s.region||"").includes(q)));
+
+  const list = document.getElementById("list");
+  if (!rows.length){
+    list.innerHTML = '<div class="empty">这个条件下没有店</div>';
+    document.getElementById("foot").textContent = "";
+    return;
+  }
+
+  list.innerHTML = rows.slice(0, 300).map(s => {
+    const r = s.rating ? `★ ${Number(s.rating).toFixed(1)}` : "";
+    const price = s.price ? `¥${Math.round(s.price)}` : "";
+    const rev = s.review_count ? `${s.review_count} 评价` : "";
+    const where = [s.city, s.region].filter(Boolean).join(" · ");
+    const dish = s.dish ? `推荐：${s.dish}` : "";
+    const pct = Math.min(100, (s.score || 0) * 100);
+    const href = s.url || "";
+    const inner = `
+      <div class="r1">
+        <span class="name">${esc(s.name)}</span>
+        ${r ? `<span class="rate">${r}</span>` : ""}
+      </div>
+      <div class="r2">
+        ${s.category ? `<span class="tag">${esc(s.category)}</span>` : ""}
+        ${where ? `<span class="tag">${esc(where)}</span>` : ""}
+        ${price ? `<span class="tag">${price}</span>` : ""}
+        ${rev ? `<span class="tag">${rev}</span>` : ""}
+      </div>
+      ${dish ? `<div class="dish">${esc(dish)}</div>` : ""}
+      <div class="bar"><i style="width:${pct.toFixed(0)}%"></i></div>`;
+    return href
+      ? `<a class="card" href="${esc(href)}" target="_blank" rel="noopener">${inner}</a>`
+      : `<div class="card">${inner}</div>`;
+  }).join("");
+
+  document.getElementById("foot").textContent =
+    `显示 ${Math.min(rows.length,300)} / ${rows.length} 家`;
+}
+
+document.getElementById("cities").onclick = e => {
+  const c = e.target.dataset.c; if (c === undefined) return;
+  document.querySelectorAll("#cities .chip").forEach(x => x.classList.remove("on"));
+  e.target.classList.add("on"); city = c; render();
+};
+document.getElementById("cats").onclick = e => {
+  const g = e.target.dataset.g; if (g === undefined) return;
+  document.querySelectorAll("#cats .chip").forEach(x => x.classList.remove("on"));
+  e.target.classList.add("on"); cat = g; render();
+};
+document.getElementById("q").oninput = e => { q = e.target.value.trim(); render(); };
+document.getElementById("refresh").onclick = load;
+
+load();
+</script>
+</body>
+</html>
